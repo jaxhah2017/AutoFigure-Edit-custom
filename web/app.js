@@ -20,6 +20,13 @@
     const samBackend = $("samBackend");
     const samApiKeyGroup = $("samApiKeyGroup");
     const samApiKeyInput = $("samApiKey");
+    const provider = $("provider");
+    const baseUrlGroup = $("baseUrlGroup");
+    const baseUrlInput = $("baseUrl");
+    const imageModelGroup = $("imageModelGroup");
+    const imageModelInput = $("imageModel");
+    const svgModelGroup = $("svgModelGroup");
+    const svgModelInput = $("svgModel");
     let uploadedReferencePath = null;
 
     function syncSamApiKeyVisibility() {
@@ -34,9 +41,37 @@
       }
     }
 
+    function syncProviderFields() {
+      const isCustomOpenAI = provider && provider.value === "custom_openai";
+      if (baseUrlGroup) {
+        baseUrlGroup.hidden = !isCustomOpenAI;
+      }
+      if (imageModelGroup) {
+        imageModelGroup.hidden = !isCustomOpenAI;
+      }
+      if (svgModelGroup) {
+        svgModelGroup.hidden = !isCustomOpenAI;
+      }
+      if (!isCustomOpenAI) {
+        if (baseUrlInput) {
+          baseUrlInput.value = "";
+        }
+        if (imageModelInput) {
+          imageModelInput.value = "";
+        }
+        if (svgModelInput) {
+          svgModelInput.value = "";
+        }
+      }
+    }
+
     if (samBackend) {
       samBackend.addEventListener("change", syncSamApiKeyVisibility);
       syncSamApiKeyVisibility();
+    }
+    if (provider) {
+      provider.addEventListener("change", syncProviderFields);
+      syncProviderFields();
     }
 
     if (uploadZone && referenceFile) {
@@ -77,14 +112,21 @@
         errorMsg.textContent = "Please provide method text.";
         return;
       }
+      if (provider.value === "custom_openai" && !baseUrlInput.value.trim()) {
+        errorMsg.textContent = "Please provide a Base URL for the custom provider.";
+        return;
+      }
 
       confirmBtn.disabled = true;
       confirmBtn.textContent = "Starting...";
 
       const payload = {
         method_text: methodText,
-        provider: $("provider").value,
+        provider: provider.value,
         api_key: $("apiKey").value.trim() || null,
+        base_url: baseUrlInput ? baseUrlInput.value.trim() || null : null,
+        image_model: imageModelInput ? imageModelInput.value.trim() || null : null,
+        svg_model: svgModelInput ? svgModelInput.value.trim() || null : null,
         optimize_iterations: parseInt($("optimizeIterations").value, 10),
         reference_image_path: uploadedReferencePath,
         sam_backend: $("samBackend").value,

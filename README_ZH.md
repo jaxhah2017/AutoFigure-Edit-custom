@@ -26,6 +26,18 @@
 </div>
 
 ---
+
+## 声明
+
+本仓库是对原始 [AutoFigure](https://github.com/ResearAI/AutoFigure) / AutoFigure-edit 代码的二次开发版本。
+
+- 原项目许可证仍为 MIT。
+- 本仓库保留原始许可证与署名信息。
+- 当前修改主要面向更实用的本地使用方式、自定义 API 接入，以及更轻量的仅生图工作流。
+
+如果您再分发本仓库，请保留 [`LICENSE`](LICENSE) 中的原始许可文本与署名。
+
+---
 ## 🔥 新闻
 
 - **[2026.02.17]** **AutoFigure-Edit 在线平台** 正式上线！供所有学者免费使用。欢迎前往 [deepscientist.cc](https://deepscientist.cc) 体验。
@@ -42,6 +54,15 @@
 | 🧩 **SVG 生成** | 生成与插图对齐的可编辑 SVG 模板。 |
 | 🖥️ **嵌入式编辑器** | 使用内置的 svg-edit 在浏览器中直接编辑 SVG。 |
 | 📦 **产物输出** | 每次运行保存 PNG/SVG 输出及裁剪后的图标。 |
+
+---
+
+## 本仓库改动
+
+- 新增 `custom_openai` provider，可接入任意 OpenAI 兼容 Base URL。
+- Web 界面新增 `Base URL`、`Image Model`、`SVG Model` 配置项。
+- 新增 [`run_generate.py`](run_generate.py)，便于反复执行仅生图流程。
+- 将重型依赖改为按需加载，`--stop_after 1` 时不再要求启动前安装 `torch`。
 
 ---
 
@@ -106,6 +127,30 @@ AutoFigure2 的流程始于论文的方法文本，首先调用 **文本生成�
 
 ## ⚡ 快速开始
 
+### 本仓库推荐用法
+
+如果您当前只想先生成 `PNG` 看效果，建议使用下面这条轻量路径。此模式下不需要本地 SAM3，也不需要提前安装 `torch`。
+
+```bash
+pip install fastapi uvicorn pydantic python-multipart requests openai google-genai numpy pillow
+export AUTOFIGURE_API_KEY="YOUR_KEY"
+python run_generate.py
+```
+
+运行前请先编辑 [`run_generate.py`](run_generate.py) 中的这些配置：
+- `PROMPT_FILE`
+- `OUTPUT_DIR`
+- `FINAL_COPY_PATH`
+- `BASE_URL`
+- `IMAGE_MODEL`
+- `REFERENCE_IMAGE_PATH`（可选）
+
+其中 `PROMPT_FILE` 建议指向您自己本地维护的 prompt 文件，例如 `local_prompt.md`。本仓库默认不再附带您的私有 prompt 实验文件。
+
+该脚本默认使用 `STOP_AFTER = 1`，即只生成 `figure.png`。
+
+### 完整流程
+
 ### 选项 1: 命令行 (CLI)
 
 ```bash
@@ -128,6 +173,19 @@ python autofigure2.py \
   --api_key YOUR_KEY
 ```
 
+使用自定义 OpenAI 兼容接口，仅执行 PNG 生图：
+
+```bash
+python autofigure2.py \
+  --method_file local_prompt.md \
+  --output_dir outputs/demo \
+  --provider custom_openai \
+  --base_url https://your-api.example/v1 \
+  --api_key YOUR_KEY \
+  --image_model gpt-image-1 \
+  --stop_after 1
+```
+
 ### 选项 2: Web 界面
 
 ```bash
@@ -146,7 +204,8 @@ AutoFigure-edit 提供了一个可视化的 Web 界面，旨在实现无缝的�
 <img src="img/demo_start.png" width="100%" alt="配置页面" style="border: 1px solid #ddd; border-radius: 8px; margin-bottom: 10px;"/>
 
 在起始页面左侧粘贴论文的方法文本。在右侧配置生成选项：
-*   **供应商 (Provider):** 选择 LLM 供应商（OpenRouter、Bianxie 或 Gemini）。
+*   **供应商 (Provider):** 选择 LLM 供应商（OpenRouter、Bianxie、Gemini 或 Custom OpenAI-Compatible）。
+*   **Base URL / 模型:** 使用自定义供应商时，需要填写 `Base URL`、`Image Model` 和 `SVG Model`。
 *   **优化 (Optimize):** 设置 SVG 模板的优化迭代次数（日常使用建议设为 `0`）。
 *   **参考图片 (Reference Image):** 上传目标图片以启用风格迁移功能。
 *   **SAM3 后端:** 选择本地 SAM3 或 fal.ai API（API Key 可选）。
@@ -210,11 +269,14 @@ python autofigure2.py \
 | **OpenRouter** | `openrouter.ai/api/v1` | 支持 Gemini/Claude/其他模型 |
 | **Bianxie** | `api.bianxie.ai/v1` | 兼容 OpenAI 接口 |
 | **Gemini (Google)** | `generativelanguage.googleapis.com/v1beta` | Google 官方 Gemini API（`google-genai`） |
+| **Custom OpenAI-Compatible** | 用户自定义 | 任意 OpenAI 兼容 Base URL，需要显式填写 `base_url` |
 
 常用 CLI 参数：
 
-- `--provider` (openrouter | bianxie | gemini)
+- `--provider` (openrouter | bianxie | gemini | custom_openai)
+- `--provider custom_openai` + `--base_url https://your-api.example/v1`
 - `--image_model`, `--svg_model`
+- `--stop_after` (1 到 5；仅生图时建议用 `1`)
 - `--sam_prompt` (逗号分隔的提示词)
 - `--sam_backend` (local | fal | roboflow | api)
 - `--sam_api_key` (API Key，默认读取 `FAL_KEY` 或 `ROBOFLOW_API_KEY`)

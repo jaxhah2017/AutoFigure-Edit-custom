@@ -28,6 +28,18 @@
 
 ---
 
+## Notice
+
+This repository is a modified fork of the original [AutoFigure](https://github.com/ResearAI/AutoFigure) / AutoFigure-edit codebase.
+
+- The original project remains under the MIT License.
+- This fork keeps the original license and attribution.
+- The modifications here are mainly focused on practical local usage, custom API integration, and lightweight PNG-only generation workflows.
+
+If you redistribute this fork, keep the original license text and attribution in [`LICENSE`](LICENSE).
+
+---
+
 ## 🔥 News
 
 - **[2026.02.17]** The **AutoFigure-Edit online platform** is now live! It is free for all scholars to use. Try it out at [deepscientist.cc](https://deepscientist.cc).
@@ -45,6 +57,15 @@
 | 🧩 **SVG Generation** | Produce an editable SVG template aligned to the figure. |
 | 🖥️ **Embedded Editor** | Edit the SVG in-browser using the bundled svg-edit. |
 | 📦 **Artifact Outputs** | Save PNG/SVG outputs and icon crops per run. |
+
+---
+
+## What Changed In This Fork
+
+- Added `custom_openai` provider support for arbitrary OpenAI-compatible base URLs.
+- Exposed `Base URL`, `Image Model`, and `SVG Model` in the web UI for custom providers.
+- Added `run_generate.py` for repeated PNG-only generation without long CLI commands.
+- Made heavy ML dependencies lazy-loaded so `--stop_after 1` no longer requires `torch` at startup.
 
 ---
 
@@ -111,6 +132,30 @@ Optionally, the SVG is iteratively refined by an **LLM optimizer** to better ali
 
 ## ⚡ Quick Start
 
+### Recommended Path For This Fork
+
+If you only want to generate PNG figures first, use the lightweight path below. You do **not** need local SAM3 or `torch` for this mode.
+
+```bash
+pip install fastapi uvicorn pydantic python-multipart requests openai google-genai numpy pillow
+export AUTOFIGURE_API_KEY="YOUR_KEY"
+python run_generate.py
+```
+
+Before running, edit [`run_generate.py`](run_generate.py) to set:
+- `PROMPT_FILE`
+- `OUTPUT_DIR`
+- `FINAL_COPY_PATH`
+- `BASE_URL`
+- `IMAGE_MODEL`
+- `REFERENCE_IMAGE_PATH` (optional)
+
+`PROMPT_FILE` is expected to point to your own local prompt file, for example `local_prompt.md`. This fork does not ship your private prompt experiments by default.
+
+This runner defaults to `STOP_AFTER = 1`, which only generates `figure.png`.
+
+### Full Pipeline
+
 ### Option 1: CLI
 
 ```bash
@@ -133,6 +178,19 @@ python autofigure2.py \
   --api_key YOUR_KEY
 ```
 
+PNG-only generation with a custom OpenAI-compatible endpoint:
+
+```bash
+python autofigure2.py \
+  --method_file local_prompt.md \
+  --output_dir outputs/demo \
+  --provider custom_openai \
+  --base_url https://your-api.example/v1 \
+  --api_key YOUR_KEY \
+  --image_model gpt-image-1 \
+  --stop_after 1
+```
+
 ### Option 2: Web Interface
 
 ```bash
@@ -151,7 +209,8 @@ AutoFigure-edit provides a visual web interface designed for seamless generation
 <img src="img/demo_start.png" width="100%" alt="Configuration Page" style="border: 1px solid #ddd; border-radius: 8px; margin-bottom: 10px;"/>
 
 On the start page, paste your paper's method text on the left. On the right, configure your generation settings:
-*   **Provider:** Select your LLM provider (OpenRouter, Bianxie, or Gemini).
+*   **Provider:** Select your LLM provider (OpenRouter, Bianxie, Gemini, or Custom OpenAI-Compatible).
+*   **Base URL / Models:** When using a custom provider, specify `Base URL`, `Image Model`, and `SVG Model`.
 *   **Optimize:** Set SVG template refinement iterations (recommend `0` for standard use).
 *   **Reference Image:** Upload a target image to enable style transfer.
 *   **SAM3 Backend:** Choose local SAM3 or the fal.ai API (API key optional).
@@ -221,8 +280,9 @@ Optional CLI flags (API):
 
 Common CLI flags:
 
-- `--provider` (openrouter | bianxie | gemini)
+- `--provider` (openrouter | bianxie | gemini | custom_openai)
 - `--image_model`, `--svg_model`
+- `--stop_after` (1 to 5; use `1` for PNG-only generation)
 - `--sam_prompt` (comma-separated prompts)
 - `--sam_backend` (local | fal | roboflow | api)
 - `--sam_api_key` (API key override; falls back to `FAL_KEY` or `ROBOFLOW_API_KEY`)

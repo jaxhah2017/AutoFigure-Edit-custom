@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+outputs/
+
+# Local generated figures
+fig_*.png
+generated_figure.png
+
+# Local reference/style assets
+reference_*.png
+
+# Local prompt experiments
+local_prompt.md
+fig_prompt.md
+fig1_prompt_enhanced.md
+fig1_prompt_fusion.md
+fig2_prompt.md
+fig3_prompt.py
+our_use.md

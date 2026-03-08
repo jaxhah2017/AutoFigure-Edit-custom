@@ -34,12 +34,44 @@
               <option value="bianxie">Bianxie</option>
               <option value="openrouter">OpenRouter</option>
               <option value="gemini" selected>Gemini (Google)</option>
+              <option value="custom_openai">Custom OpenAI-Compatible</option>
             </select>
+          </div>
+
+          <div class="field-group" id="baseUrlGroup" hidden>
+            <label class="field-label" for="baseUrl">Base URL</label>
+            <input
+              id="baseUrl"
+              type="text"
+              class="input"
+              placeholder="https://your-provider.example/v1"
+            />
+            <div class="hint">Used for custom OpenAI-compatible providers.</div>
           </div>
 
           <div class="field-group">
             <label class="field-label" for="apiKey">API Key</label>
             <input id="apiKey" type="password" class="input" placeholder="sk-..." />
+          </div>
+
+          <div class="field-group" id="imageModelGroup" hidden>
+            <label class="field-label" for="imageModel">Image Model</label>
+            <input
+              id="imageModel"
+              type="text"
+              class="input"
+              placeholder="gpt-image-1"
+            />
+          </div>
+
+          <div class="field-group" id="svgModelGroup" hidden>
+            <label class="field-label" for="svgModel">SVG Model</label>
+            <input
+              id="svgModel"
+              type="text"
+              class="input"
+              placeholder="gpt-4.1"
+            />
           </div>
 
           <div class="field-group">

@@ -5,6 +5,7 @@ Paper Method 到 SVG 图标替换完整流程 (Label 模式增强版 + Box合并
 - openrouter: OpenRouter API (https://openrouter.ai/api/v1)
 - bianxie: Bianxie API (https://api.bianxie.ai/v1) - 使用 OpenAI SDK
 - gemini: Google Gemini 官方 API (https://ai.google.dev/)
+- custom_openai: 自定义 OpenAI 兼容 API URL（需要显式传入 --base_url）
 
 占位符模式 (--placeholder_mode):
 - none: 无特殊样式（默认黑色边框）
@@ -77,10 +78,7 @@ from typing import Optional, List, Dict, Any, Literal
 
 import requests
 import numpy as np
-import torch
 from PIL import Image, ImageDraw, ImageFont
-from torchvision import transforms
-from transformers import AutoModelForImageSegmentation
 
 
 # ============================================================================
@@ -89,23 +87,32 @@ from transformers import AutoModelForImageSegmentation
 
 PROVIDER_CONFIGS = {
     "openrouter": {
+        "family": "openrouter",
         "base_url": "https://openrouter.ai/api/v1",
         "default_image_model": "google/gemini-3-pro-image-preview",
         "default_svg_model": "google/gemini-3-pro-preview",
     },
     "bianxie": {
+        "family": "openai_compatible",
         "base_url": "https://api.bianxie.ai/v1",
         "default_image_model": "gemini-3-pro-image-preview",
         "default_svg_model": "gemini-3-pro-preview",
     },
     "gemini": {
+        "family": "gemini",
         "base_url": "https://generativelanguage.googleapis.com/v1beta",
         "default_image_model": "gemini-3-pro-image-preview",
         "default_svg_model": "gemini-2.5-pro",
     },
+    "custom_openai": {
+        "family": "openai_compatible",
+        "base_url": None,
+        "default_image_model": "gpt-image-1",
+        "default_svg_model": "gpt-4.1",
+    },
 }
 
-ProviderType = Literal["openrouter", "bianxie", "gemini"]
+ProviderType = Literal["openrouter", "bianxie", "gemini", "custom_openai"]
 PlaceholderMode = Literal["none", "box", "label"]
 GEMINI_DEFAULT_IMAGE_SIZE = "4K"
 
@@ -117,6 +124,39 @@ SAM3_API_TIMEOUT = 300
 # Step 1 reference image settings (overridden by CLI)
 USE_REFERENCE_IMAGE = False
 REFERENCE_IMAGE_PATH: Optional[str] = None
+
+
+def get_provider_config(provider: ProviderType) -> Dict[str, Any]:
+    if provider not in PROVIDER_CONFIGS:
+        raise ValueError(f"未知 provider: {provider}")
+    return PROVIDER_CONFIGS[provider]
+
+
+def get_provider_family(provider: ProviderType) -> str:
+    return get_provider_config(provider)["family"]
+
+
+def _require_torch():
+    try:
+        import torch  # type: ignore
+    except ImportError as exc:
+        raise ImportError(
+            "当前步骤需要 `torch`。如果你只想生成 PNG，请使用 `--stop_after 1`；"
+            "如果要继续执行 SAM3 本地分割或 RMBG 去背景，请先安装 torch。"
+        ) from exc
+    return torch
+
+
+def _require_rmbg_dependencies():
+    torch = _require_torch()
+    try:
+        from torchvision import transforms  # type: ignore
+        from transformers import AutoModelForImageSegmentation  # type: ignore
+    except ImportError as exc:
+        raise ImportError(
+            "步骤 3 需要额外安装 `torchvision` 和 `transformers` 才能执行 RMBG 去背景。"
+        ) from exc
+    return torch, transforms, AutoModelForImageSegmentation
 
 
 # ============================================================================
@@ -148,9 +188,10 @@ def call_llm_text(
     Returns:
         LLM 响应文本
     """
-    if provider == "bianxie":
+    provider_family = get_provider_family(provider)
+    if provider_family == "openai_compatible":
         return _call_bianxie_text(prompt, api_key, model, base_url, max_tokens, temperature)
-    if provider == "gemini":
+    if provider_family == "gemini":
         return _call_gemini_text(prompt, api_key, model, max_tokens, temperature)
     return _call_openrouter_text(prompt, api_key, model, base_url, max_tokens, temperature)
 
@@ -179,9 +220,10 @@ def call_llm_multimodal(
     Returns:
         LLM 响应文本
     """
-    if provider == "bianxie":
+    provider_family = get_provider_family(provider)
+    if provider_family == "openai_compatible":
         return _call_bianxie_multimodal(contents, api_key, model, base_url, max_tokens, temperature)
-    if provider == "gemini":
+    if provider_family == "gemini":
         return _call_gemini_multimodal(contents, api_key, model, max_tokens, temperature)
     return _call_openrouter_multimodal(contents, api_key, model, base_url, max_tokens, temperature)
 
@@ -207,9 +249,10 @@ def call_llm_image_generation(
     Returns:
         生成的 PIL Image，失败返回 None
     """
-    if provider == "bianxie":
+    provider_family = get_provider_family(provider)
+    if provider_family == "openai_compatible":
         return _call_bianxie_image_generation(prompt, api_key, model, base_url, reference_image)
-    if provider == "gemini":
+    if provider_family == "gemini":
         return _call_gemini_image_generation(
             prompt=prompt,
             api_key=api_key,
@@ -1266,6 +1309,7 @@ def segment_with_sam3(
         backend = "fal"
 
     if backend == "local":
+        torch = _require_torch()
         from sam3.model_builder import build_sam3_image_model
         from sam3.model.sam3_image_processor import Sam3Processor
         import sam3
@@ -1478,6 +1522,9 @@ class BriaRMBG2Remover:
     """使用 BRIA-RMBG 2.0 模型进行高质量背景抠图"""
 
     def __init__(self, model_path: Path | str | None = None, output_dir: Path | str | None = None):
+        torch, transforms, auto_model_cls = _require_rmbg_dependencies()
+        self.torch = torch
+        self.transforms = transforms
         self.model_path = Path(model_path) if model_path else None
         self.output_dir = Path(output_dir) if output_dir else Path("./output/icons")
         self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -1487,31 +1534,31 @@ class BriaRMBG2Remover:
 
         if self.model_path and self.model_path.exists():
             print(f"加载本地 RMBG 权重: {self.model_path}")
-            self.model = AutoModelForImageSegmentation.from_pretrained(
+            self.model = auto_model_cls.from_pretrained(
                 str(self.model_path), trust_remote_code=True,
             ).eval().to(device)
         else:
             print("从 HuggingFace 加载 RMBG-2.0 模型...")
-            self.model = AutoModelForImageSegmentation.from_pretrained(
+            self.model = auto_model_cls.from_pretrained(
                 "briaai/RMBG-2.0", trust_remote_code=True,
             ).eval().to(device)
 
         self.image_size = (1024, 1024)
-        self.transform_image = transforms.Compose([
-            transforms.Resize(self.image_size),
-            transforms.ToTensor(),
-            transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
+        self.transform_image = self.transforms.Compose([
+            self.transforms.Resize(self.image_size),
+            self.transforms.ToTensor(),
+            self.transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
         ])
 
     def remove_background(self, image: Image.Image, output_name: str) -> str:
         image_rgb = image.convert("RGB")
         input_tensor = self.transform_image(image_rgb).unsqueeze(0).to(self.device)
 
-        with torch.no_grad():
+        with self.torch.no_grad():
             preds = self.model(input_tensor)[-1].sigmoid().cpu()
 
         pred = preds[0].squeeze()
-        pred_pil = transforms.ToPILImage()(pred)
+        pred_pil = self.transforms.ToPILImage()(pred)
         mask = pred_pil.resize(image_rgb.size)
 
         out = image_rgb.copy()
@@ -1581,7 +1628,11 @@ def crop_and_remove_background(
         print(f"  {label}: 裁切并去背景完成 -> {nobg_path}")
 
     del remover
-    if torch.cuda.is_available():
+    try:
+        torch = _require_torch()
+    except ImportError:
+        torch = None
+    if torch and torch.cuda.is_available():
         torch.cuda.empty_cache()
 
     return icon_infos
@@ -2395,6 +2446,7 @@ def method_to_svg(
     provider: ProviderType = "bianxie",
     image_gen_model: str = None,
     svg_gen_model: str = None,
+    reference_image_path: Optional[str] = None,
     sam_prompts: str = "icon",
     min_score: float = 0.5,
     sam_backend: Literal["local", "fal", "roboflow", "api"] = "local",
@@ -2417,6 +2469,7 @@ def method_to_svg(
         provider: API 提供商
         image_gen_model: 生图模型
         svg_gen_model: SVG 生成模型
+        reference_image_path: 参考图路径（可选）
         sam_prompts: SAM3 文本提示，支持逗号分隔的多个prompt（如 "icon,diagram,arrow"）
         min_score: SAM3 最低置信度
         sam_backend: SAM3 后端（local/fal/roboflow/api）
@@ -2438,13 +2491,17 @@ def method_to_svg(
         raise ValueError("必须提供 api_key")
 
     # 获取默认配置
-    config = PROVIDER_CONFIGS[provider]
+    config = get_provider_config(provider)
     if base_url is None:
         base_url = config["base_url"]
     if image_gen_model is None:
         image_gen_model = config["default_image_model"]
     if svg_gen_model is None:
         svg_gen_model = config["default_svg_model"]
+
+    provider_family = config["family"]
+    if provider_family != "gemini" and not base_url:
+        raise ValueError(f"provider '{provider}' 需要提供 base_url")
 
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -2477,6 +2534,7 @@ def method_to_svg(
         model=image_gen_model,
         base_url=base_url,
         provider=provider,
+        reference_image_path=reference_image_path,
     )
 
     if stop_after == 1:
@@ -2679,14 +2737,14 @@ if __name__ == "__main__":
     # Provider 参数
     parser.add_argument(
         "--provider",
-        choices=["openrouter", "bianxie", "gemini"],
+        choices=["openrouter", "bianxie", "gemini", "custom_openai"],
         default="bianxie",
-        help="API 提供商（默认: bianxie）"
+        help="API 提供商（默认: bianxie；custom_openai 表示自定义 OpenAI 兼容接口）"
     )
 
     # API 参数
     parser.add_argument("--api_key", default=None, help="API Key")
-    parser.add_argument("--base_url", default=None, help="API base URL（默认根据 provider 自动设置）")
+    parser.add_argument("--base_url", default=None, help="API base URL（默认根据 provider 自动设置；custom_openai 必填）")
 
     # 模型参数
     parser.add_argument("--image_model", default=None, help="生图模型（默认根据 provider 自动设置）")
